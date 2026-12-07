@@ -1,0 +1,87 @@
+name: test-fetch-4
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install tools
+        run: pip install requests
+
+      - name: Check Yes24 depth and Kyobo structure
+        run: |
+          python - <<'EOF'
+          import re
+          import time
+          import requests
+
+          UA = {"User-Agent": "Mozilla/5.0 (personal portfolio project)"}
+
+          def get(url):
+              time.sleep(3)
+              r = requests.get(url, headers=UA, timeout=30)
+              r.encoding = r.apparent_encoding
+              return r
+
+          KEYS = ["시간관리국", "슬로 호시스", "전지적 독자 시점", "거품", "질투하는 남자",
+                  "어두운 바다의 등불", "10대에게 힘이 되어준 한마디", "킹덤2", "창궐", "14일",
+                  "고백", "지구별 인간", "여름은 오래 그곳에 남아", "저녁 무렵에 면도하기",
+                  "채소의 기분", "64", "해풍주점", "페루에서 온 신사", "파랑을 잇는 바다",
+                  "심플 플랜", "가장 사랑하는 존재", "챗위스키봉봉", "인버트2", "그리스로마 신화",
+                  "러브버그물풍선폭탄사태", "폐허", "마리아나", "북쪽의 개",
+                  "오늘은 어떤 이야기 먹을까", "항설백물어"]
+
+          def match(title):
+              for k in KEYS:
+                  if len(k) <= 3:
+                      if title == k or title.startswith(k + " "):
+                          return k
+                  elif k in title:
+                      return k
+              return None
+
+          print("##### Yes24 bestseller depth")
+          base = "https://www.yes24.com/product/category/bestseller?categoryNumber=001&pageSize=24&pageNumber="
+          allitems = []
+          for p in range(1, 11):
+              r = get(base + str(p))
+              t = r.text
+              if p == 1:
+                  m = re.search(r"goods/\d+/L", t)
+                  if m:
+                      print("--- markup around first item ---")
+                      print(t[max(0, m.start() - 1500): m.start() + 300])
+                      print("--- end markup ---")
+              page_items = []
+              for gid, title in re.findall(r'goods/(\d+)/L"[^>]*?alt="([^"]*)"', t):
+                  if gid not in [x[0] for x in allitems + page_items]:
+                      page_items.append((gid, title))
+              print("page", p, "status", r.status_code, "items", len(page_items),
+                    "first:", page_items[0][1] if page_items else "-")
+              if not page_items:
+                  break
+              allitems += page_items
+
+          print("total items collected:", len(allitems))
+          print("--- our books found ---")
+          for i, (gid, title) in enumerate(allitems, 1):
+              k = match(title)
+              if k:
+                  print("approx rank", i, "|", title, "| id", gid, "| matched:", k)
+
+          print("##### Kyobo bestseller structure")
+          r = get("https://product.kyobobook.co.kr/bestseller/online?period=002")
+          t = r.text
+          print("status", r.status_code, "length", len(t))
+          for marker in ["__NEXT_DATA__", "api/gw", "cmdtCode", "S0000", "/detail/", "bestseller"]:
+              print(marker, "count:", t.count(marker))
+          m = re.search(r"/detail/|S0000", t)
+          if m:
+              print(t[max(0, m.start() - 300): m.start() + 500])
+          EOF
