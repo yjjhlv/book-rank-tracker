@@ -1,0 +1,93 @@
+name: test-fetch-3
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install tools
+        run: pip install requests
+
+      - name: Check Kyobo and Yes24
+        run: |
+          python - <<'EOF'
+          import re
+          import time
+          import urllib.robotparser as rp
+          import requests
+
+          UA = {"User-Agent": "Mozilla/5.0 (personal portfolio project)"}
+
+          def get(url):
+              time.sleep(3)
+              r = requests.get(url, headers=UA, timeout=30)
+              r.encoding = r.apparent_encoding
+              return r
+
+          hosts = {
+              "Kyobo product": "https://product.kyobobook.co.kr",
+              "Kyobo main": "https://www.kyobobook.co.kr",
+              "Yes24": "https://www.yes24.com",
+          }
+          parsers = {}
+
+          for name, host in hosts.items():
+              print("=" * 60)
+              print(name, host + "/robots.txt")
+              try:
+                  r = get(host + "/robots.txt")
+              except Exception as e:
+                  print("ERROR:", e)
+                  continue
+              print("status:", r.status_code, "| length:", len(r.text))
+              lines = r.text.splitlines()
+              p = rp.RobotFileParser()
+              p.parse(lines)
+              parsers[host] = p
+              shown = False
+              for i, l in enumerate(lines):
+                  if l.strip().lower() == "user-agent: *":
+                      print("\n".join(lines[max(0, i - 1): i + 40]))
+                      shown = True
+                      break
+              if not shown:
+                  print("no User-agent: * group found")
+                  print(r.text[:600])
+              print("Crawl-delay lines:", [l for l in lines if "rawl-delay" in l])
+
+          tests = [
+              ("Kyobo bestseller", "https://product.kyobobook.co.kr/bestseller/online?period=002"),
+              ("Yes24 bestseller", "https://www.yes24.com/product/category/bestseller?categoryNumber=001&pageNumber=1&pageSize=24"),
+          ]
+
+          for name, url in tests:
+              print("=" * 60)
+              host = "https://" + url.split("/")[2]
+              p = parsers.get(host)
+              allowed = p.can_fetch("*", url) if p else None
+              print(name, url)
+              print("allowed by robots.txt:", allowed)
+              if allowed is not True:
+                  print("skipped")
+                  continue
+              r = get(url)
+              t = r.text
+              print("status:", r.status_code, "| length:", len(t))
+              m = re.search(r"<title>(.*?)</title>", t, re.S)
+              print("title:", m.group(1).strip()[:80] if m else "")
+              found = []
+              for x in re.findall(r"/detail/(S\d+)|/product/goods/(\d+)", t):
+                  v = x[0] or x[1]
+                  if v not in found:
+                      found.append(v)
+              print("unique product links:", len(found), found[:5])
+              m = re.search(r"/detail/S\d+|/product/goods/\d+", t)
+              if m:
+                  print(t[max(0, m.start() - 300): m.start() + 500])
+          EOF
