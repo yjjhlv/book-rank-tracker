@@ -1,0 +1,51 @@
+name: test-fetch
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install tools
+        run: pip install requests
+
+      - name: Check Aladin pages
+        run: |
+          python - <<'EOF'
+          import re
+          import requests
+
+          UA = {"User-Agent": "Mozilla/5.0 (personal portfolio test)"}
+          ISBNS = """9791173325441 9791173327193 9791173328183 9791173324345
+          9791173325991 9791173323645 9791173324307 9791173324338""".split()
+
+          pages = {
+              "robots.txt": "https://www.aladin.co.kr/robots.txt",
+              "bestseller": "https://www.aladin.co.kr/shop/common/wbest.aspx?BranchType=1&BestType=Bestseller",
+              "rss": "https://www.aladin.co.kr/rsscenter/best.aspx",
+          }
+
+          for name, url in pages.items():
+              print("=" * 60)
+              print(name, url)
+              try:
+                  r = requests.get(url, headers=UA, timeout=30)
+              except Exception as e:
+                  print("ERROR:", e)
+                  continue
+              r.encoding = r.apparent_encoding
+              t = r.text
+              print("status:", r.status_code, "| length:", len(t))
+              if name == "robots.txt":
+                  print(t[:1500])
+                  continue
+              print("ItemId links:", len(re.findall(r"ItemId=\d+", t)))
+              print("our ISBNs found:", [i for i in ISBNS if i in t])
+              print("--- first 800 chars ---")
+              print(t[:800])
+EOF
