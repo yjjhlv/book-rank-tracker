@@ -1,0 +1,69 @@
+name: test-fetch-2
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install tools
+        run: pip install requests
+
+      - name: Check Aladin pages again
+        run: |
+          python - <<'EOF'
+          import re
+          import time
+          import requests
+
+          UA = {"User-Agent": "Mozilla/5.0 (personal portfolio project)"}
+
+          def get(url):
+              time.sleep(3)
+              r = requests.get(url, headers=UA, timeout=30)
+              r.encoding = r.apparent_encoding
+              return r
+
+          def ids(h):
+              seen = []
+              for x in re.findall(r"wproduct\.aspx\?ItemId=(\d+)", h):
+                  if x not in seen:
+                      seen.append(x)
+              return seen
+
+          print("##### 1. robots.txt rules for everyone else")
+          lines = get("https://www.aladin.co.kr/robots.txt").text.splitlines()
+          found = False
+          for i, l in enumerate(lines):
+              if l.strip() == "User-agent: *":
+                  print("\n".join(lines[max(0, i - 2): i + 45]))
+                  found = True
+                  break
+          if not found:
+              print("no User-agent: * group. last user-agent lines:")
+              print([l for l in lines if l.lower().startswith("user-agent")][-12:])
+          print("Crawl-delay lines:", [l for l in lines if "rawl-delay" in l])
+
+          print("##### 2. bestseller list structure")
+          base = "https://www.aladin.co.kr/shop/common/wbest.aspx?BranchType=1&BestType=Bestseller"
+          html = get(base).text
+          m = re.search(r"wproduct\.aspx\?ItemId=\d+", html)
+          if m:
+              print(html[max(0, m.start() - 300): m.start() + 500])
+          print("unique ItemIds on page 1:", len(ids(html)), ids(html)[:5])
+          for p in (2, 3):
+              h = get(base + "&page=" + str(p)).text
+              print("page", p, "unique ItemIds:", len(ids(h)), ids(h)[:5])
+
+          print("##### 3. ISBN to ItemId")
+          for isbn in ["9791173325441", "9791173327193", "9791173328183"]:
+              r = get("https://www.aladin.co.kr/shop/wproduct.aspx?ISBN=" + isbn)
+              tt = re.search(r"<title>(.*?)</title>", r.text, re.S)
+              title = tt.group(1).strip()[:60] if tt else ""
+              print(isbn, r.status_code, r.url, "|", title, "| ItemIds:", ids(r.text)[:3])
+          EOF
