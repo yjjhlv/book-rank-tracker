@@ -48,4 +48,4 @@ jobs:
               print("our ISBNs found:", [i for i in ISBNS if i in t])
               print("--- first 800 chars ---")
               print(t[:800])
-EOF
+          EOF
