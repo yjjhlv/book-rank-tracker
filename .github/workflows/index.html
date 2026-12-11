@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>도서 판매지수 × 마케팅 추적기</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#14213d;--sub:#6b7280;--line:#e5e7eb;--acc:#2f4bff;--ev:#ff7a1a;--up:#e11d48;--down:#2563eb}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1420;--card:#171e2e;--ink:#eef1f8;--sub:#9aa4b8;--line:#28324a;--acc:#7b8dff;--ev:#ffa05a;--up:#ff6b8b;--down:#6aa5ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif}
+header,main{max-width:1060px;margin:0 auto;padding:0 20px}
+header{padding-top:26px}
+h1{margin:0;font-size:24px;letter-spacing:-.02em}
+.sub{color:var(--sub);font-size:13px;margin:4px 0 0}
+main{display:grid;grid-template-columns:330px 1fr;gap:16px;padding-top:14px;padding-bottom:40px}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;min-width:0}
+.tools{display:flex;gap:8px;margin-bottom:10px}
+input,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-width:0}
+input{flex:1}
+.books{display:flex;flex-direction:column;gap:4px;max-height:560px;overflow-y:auto}
+.book{display:flex;align-items:center;gap:10px;padding:9px 10px;border:1px solid transparent;border-radius:10px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;width:100%}
+.book:hover{background:var(--bg)}.book.on{border-color:var(--acc);background:var(--bg)}
+.book .t{flex:1;min-width:0}.book .t b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.book .t span{font-size:12px;color:var(--sub)}
+.book .d{text-align:right;font-weight:700;font-size:13px;white-space:nowrap}
+.up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--sub)}
+.tabs{display:flex;gap:6px;margin:8px 0;flex-wrap:wrap}
+.tab{border:1px solid var(--line);background:none;color:var(--ink);font:inherit;padding:5px 14px;border-radius:99px;cursor:pointer}
+.tab.on{background:var(--acc);border-color:var(--acc);color:#fff}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.title{font-size:18px;font-weight:700;margin:0}.meta{color:var(--sub);font-size:13px;margin:2px 0}
+.chartwrap{position:relative;overflow-x:auto}
+svg{width:100%;min-width:560px;height:auto;display:block}
+svg text{fill:var(--sub);font-size:11px;font-family:inherit}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);padding:4px 10px;border-radius:8px;font-size:12px;display:none;white-space:nowrap;top:6px}
+h2{font-size:14px;color:var(--sub);font-weight:500;margin:16px 0 8px}
+ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+li{display:flex;gap:10px;align-items:flex-start;font-size:14px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--ev);margin-top:6px;flex:none}
+li em{font-style:normal;color:var(--sub);font-size:12px;display:block}
+li .g{margin-left:auto;font-weight:700;white-space:nowrap;font-size:13px}
+.note{color:var(--sub);font-size:12px;margin-top:18px;line-height:1.6}
+.msg{padding:30px 10px;text-align:center;color:var(--sub)}
+</style>
+</head>
+<body>
+<header>
+<h1>도서 판매지수 × 마케팅 추적기</h1>
+<p class="sub" id="status">불러오는 중…</p>
+</header>
+<main>
+<section class="panel">
+<div class="tools"><input id="q" type="search" placeholder="책 검색" aria-label="책 검색"><select id="sort" aria-label="정렬"><option value="idx">판매지수순</option><option value="chg">변화순</option><option value="name">이름순</option></select></div>
+<div class="books" id="books"></div>
+</section>
+<section class="panel" id="detail"><div class="msg">책을 선택하세요.</div></section>
+</main>
+<script>
+(function(){
+var CONFIG={metrics:"data/metrics.csv",ranks:"data/ranks.csv",events:"data/events.csv"};
+var METRICS=[["idx","판매지수","sales_index"],["price","판매가(원)","price"],["rev","한줄평 수","oneline_reviews"]];
+var DAY=864e5,books={},list=[],cur=null,mk="idx",allEvents=[];
+function $(id){return document.getElementById(id)}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function parseCSV(text){
+ text=text.replace(/^\uFEFF/,"");var rows=[],row=[],cur="",q=false;
+ for(var i=0;i<text.length;i++){var c=text[i];
+  if(q){if(c=='"'){if(text[i+1]=='"'){cur+='"';i++}else q=false}else cur+=c}
+  else if(c=='"')q=true;else if(c==","){row.push(cur);cur=""}
+  else if(c=="\n"){row.push(cur);rows.push(row);row=[];cur=""}
+  else if(c!="\r")cur+=c}
+ if(cur!==""||row.length){row.push(cur);rows.push(row)}
+ var head=rows.shift()||[];
+ return rows.filter(function(r){return r.length>1||(r[0]&&r[0].trim())}).map(function(r){var o={};head.forEach(function(h,i){o[h.trim()]=(r[i]||"").trim()});return o});
+}
+function toDate(s){return new Date(/^\d{4}-\d{2}-\d{2}$/.test(s)?s+"T00:00:00+09:00":s.replace(" ","T")+":00+09:00")}
+function load(url,optional){
+ return fetch(url+"?t="+Date.now()).then(function(r){if(!r.ok)throw new Error(r.status);return r.text()}).then(parseCSV)
+ .catch(function(e){if(optional)return [];throw e});
+}
+function kst(d){return new Date(d.getTime()+9*36e5)}
+function fmtD(d){d=kst(d);return (d.getUTCMonth()+1)+"/"+d.getUTCDate()}
+function fmtT(d){var k=kst(d);return fmtD(d)+" "+("0"+k.getUTCHours()).slice(-2)+":"+("0"+k.getUTCMinutes()).slice(-2)}
+function nf(n){return n==null?"-":Math.round(n).toLocaleString("ko-KR")}
+function val(b,k){return b.pts.map(function(p){return {t:p.t,v:p[k]}}).filter(function(p){return p.v!=null})}
+function last(a){return a[a.length-1]}
+function change(b){
+ var a=val(b,"idx");if(a.length<2)return null;var L=last(a),ref=a[0];
+ for(var i=a.length-2;i>=0;i--){ref=a[i];if(L.t-a[i].t>=DAY)break}
+ return L.v-ref.v;
+}
+function build(m,r,e){
+ m.forEach(function(x){
+  var b=books[x.isbn]||(books[x.isbn]={isbn:x.isbn,title:x.title,pts:[],ranks:[]});
+  function n(v){return v===""||v==null||isNaN(+v)?null:+v}
+  b.title=x.title;b.pts.push({t:toDate(x.time),idx:n(x.sales_index),price:n(x.price),rev:n(x.oneline_reviews)});
+ });
+ list=Object.keys(books).map(function(k){return books[k]});
+ list.forEach(function(b){b.pts.sort(function(a,c){return a.t-c.t})});
+ r.forEach(function(x){if(books[x.isbn])books[x.isbn].ranks.push({t:toDate(x.time),cat:x.category,rank:+x.rank})});
+ allEvents=e.filter(function(x){return x.date&&x.activity}).map(function(x){return {t:toDate(x.date),isbn:x.isbn,text:x.activity}});
+}
+function renderList(){
+ var q=$("q").value.trim().toLowerCase(),s=$("sort").value;
+ var arr=list.filter(function(b){return !q||b.title.toLowerCase().indexOf(q)>=0});
+ function lv(b){var a=val(b,"idx");return a.length?last(a).v:-1}
+ arr.sort(function(a,b){return s=="name"?a.title.localeCompare(b.title,"ko"):s=="chg"?(change(b)||0)-(change(a)||0):lv(b)-lv(a)});
+ $("books").innerHTML=arr.map(function(b){
+  var a=val(b,"idx"),c=change(b),cl=c>0?"up":c<0?"down":"flat",tx=c==null?"–":c>0?"▲"+nf(c):c<0?"▼"+nf(-c):"–";
+  return '<button class="book'+(b===cur?" on":"")+'" data-i="'+esc(b.isbn)+'"><div class="t"><b>'+esc(b.title)+'</b><span>판매지수 '+nf(a.length?last(a).v:null)+'</span></div><div class="d '+cl+'">'+tx+'</div></button>';
+ }).join("")||'<div class="msg">검색 결과가 없어요.</div>';
+}
+function evFor(b){return allEvents.filter(function(e){return !e.isbn||e.isbn=="all"||e.isbn==b.isbn}).sort(function(a,c){return a.t-c.t})}
+function renderDetail(){
+ var b=cur;if(!b)return;
+ var pts=val(b,mk),W=720,H=300,L=56,R=14,T=16,B=30,pw=W-L-R,ph=H-T-B,s="";
+ var key=METRICS.filter(function(m){return m[0]==mk})[0];
+ if(pts.length==0){s=""}
+ else{
+  var t0=pts[0].t.getTime(),t1=last(pts).t.getTime();if(t1-t0<DAY/2){t0-=DAY/4;t1+=DAY/4}
+  var vs=pts.map(function(p){return p.v}),mn=Math.min.apply(null,vs),mx=Math.max.apply(null,vs);
+  if(mn==mx){var pad=Math.max(1,Math.abs(mn)*.05);mn-=pad;mx+=pad}else{var d=(mx-mn)*.12;mn-=d;mx+=d}
+  var X=function(t){return L+pw*(t-t0)/(t1-t0)},Y=function(v){return T+ph*(1-(v-mn)/(mx-mn))};
+  for(var g=0;g<=4;g++){var v=mn+(mx-mn)*g/4,y=Y(v);s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y+'" y2="'+y+'" stroke="var(--line)"/><text x="'+(L-8)+'" y="'+(y+4)+'" text-anchor="end">'+nf(v)+'</text>'}
+  for(var k=0;k<5;k++){var tt=t0+(t1-t0)*k/4,dd=new Date(tt);s+='<text x="'+X(tt)+'" y="'+(H-8)+'" text-anchor="middle">'+((t1-t0)<2*DAY?fmtT(dd):fmtD(dd))+'</text>'}
+  evFor(b).forEach(function(e){var x=e.t.getTime();if(x>=t0&&x<=t1)s+='<line x1="'+X(x)+'" x2="'+X(x)+'" y1="'+T+'" y2="'+(T+ph)+'" stroke="var(--ev)" stroke-dasharray="4 4" stroke-width="1.5"/><circle cx="'+X(x)+'" cy="'+T+'" r="5" fill="var(--ev)"/>'});
+  if(pts.length>1)s+='<path d="'+pts.map(function(p,i){return (i?"L":"M")+X(p.t).toFixed(1)+","+Y(p.v).toFixed(1)}).join("")+'" fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-linejoin="round"/>';
+  s+='<circle cx="'+X(last(pts).t)+'" cy="'+Y(last(pts).v)+'" r="5" fill="var(--acc)"/><circle id="hd" r="5" fill="var(--acc)" opacity="0"/><rect id="hit" x="'+L+'" y="'+T+'" width="'+pw+'" height="'+ph+'" fill="transparent"/>';
+ }
+ var ev=evFor(b),sales=val(b,"idx");
+ var evHtml=ev.map(function(e){
+  var te=e.t.getTime(),before=null,after=null,end=te+3*DAY,done=sales.length&&last(sales).t.getTime()>=end;
+  sales.forEach(function(p){var t=p.t.getTime();if(t<=te)before=p.v;else if(t<=end)after=p.v});
+  var g=before==null?'<span class="g flat">데이터 시작 전</span>':after==null?'<span class="g flat">결과 대기 중</span>':'<span class="g '+(after-before>0?"up":"flat")+'">3일 뒤 '+(after-before>0?"▲":"")+nf(after-before)+(done?"":" (진행 중)")+'</span>';
+  return '<li><span class="dot"></span><div>'+esc(e.text)+'<em>'+fmtD(e.t)+' 실행</em></div>'+g+'</li>';
+ }).join("");
+ var rk=b.ranks.slice(-8).reverse().map(function(x){return '<li><div>'+esc(x.cat)+' '+x.rank+'위<em>'+fmtT(x.t)+'</em></div></li>'}).join("");
+ $("detail").innerHTML='<p class="title">'+esc(b.title)+'</p><p class="meta">ISBN '+esc(b.isbn)+' · 수집 '+b.pts.length+'회</p>'
+  +'<div class="tabs">'+METRICS.map(function(m){return '<button class="tab'+(m[0]==mk?" on":"")+'" data-m="'+m[0]+'">'+m[1]+'</button>'}).join("")+'</div>'
+  +(pts.length?'<div class="chartwrap"><svg id="ch" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(key[1])+' 변화 그래프">'+s+'</svg><div class="tip" id="tip"></div></div>':'<div class="msg">이 항목은 아직 데이터가 없어요.</div>')
+  +(pts.length==1?'<p class="meta">아직 수집 시점이 1번이에요. 3시간마다 한 점씩 쌓여서 선이 그려져요.</p>':'')
+  +'<h2>마케팅 활동</h2>'+(evHtml?'<ul>'+evHtml+'</ul>':'<p class="meta">등록된 활동이 없어요. data/events.csv에 한 줄 추가하면 그래프에 주황 점선으로 표시돼요.</p>')
+  +(rk?'<h2>종합 베스트셀러 순위권 진입 기록</h2><ul>'+rk+'</ul>':'')
+  +'<p class="note">출처: 예스24 공개 페이지(판매지수·판매가·한줄평 수). 판매지수는 예스24가 산출하는 지표이며 실제 판매 부수가 아닙니다. 개인 포트폴리오용 비공식 프로젝트입니다.</p>';
+ var svg=$("ch");if(!svg||!pts.length)return;
+ var hit=$("hit"),tip=$("tip"),hd=$("hd");
+ hit.addEventListener("mousemove",function(e){
+  var r=svg.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W,best=pts[0],bx=1e9;
+  pts.forEach(function(p){var px=L+pw*(p.t.getTime()-t0)/(t1-t0),dx=Math.abs(px-x);if(dx<bx){bx=dx;best=p}});
+  hd.setAttribute("cx",L+pw*(best.t.getTime()-t0)/(t1-t0));hd.setAttribute("cy",T+ph*(1-(best.v-mn)/(mx-mn)));hd.setAttribute("opacity",1);
+  tip.style.display="block";tip.textContent=fmtT(best.t)+"  "+nf(best.v);tip.style.left=Math.min(e.clientX-r.left+12,r.width-170)+"px";
+ });
+ hit.addEventListener("mouseleave",function(){tip.style.display="none";hd.setAttribute("opacity",0)});
+}
+$("books").addEventListener("click",function(e){var el=e.target.closest(".book");if(el){cur=books[el.dataset.i];renderList();renderDetail()}});
+$("detail").addEventListener("click",function(e){var el=e.target.closest(".tab");if(el){mk=el.dataset.m;renderDetail()}});
+$("q").addEventListener("input",renderList);$("sort").addEventListener("change",renderList);
+Promise.all([load(CONFIG.metrics,false),load(CONFIG.ranks,true),load(CONFIG.events,true)]).then(function(d){
+ build(d[0],d[1],d[2]);
+ var times={};d[0].forEach(function(x){times[x.time]=1});
+ var tl=Object.keys(times).sort(),lastT=tl.length?toDate(tl[tl.length-1]):null;
+ $("status").textContent="도서 "+list.length+"종 · 수집 "+tl.length+"회 · 마지막 업데이트 "+(lastT?fmtT(lastT):"-")+" (3시간마다 자동 갱신)";
+ renderList();if(list.length){cur=list[0];renderList();renderDetail()}
+}).catch(function(){
+ $("status").textContent="";
+ $("detail").innerHTML='<div class="msg">data/metrics.csv를 불러오지 못했어요.<br>파일을 더블클릭해서 여는 게 아니라 GitHub Pages 주소로 열어야 해요.</div>';
+});
+})();
+</script>
+</body>
+</html>
