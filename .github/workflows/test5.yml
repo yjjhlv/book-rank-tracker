@@ -1,0 +1,62 @@
+name: test-fetch-5
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install tools
+        run: pip install requests
+
+      - name: Find Yes24 category links
+        run: |
+          python - <<'EOF'
+          import html as H
+          import re
+          import time
+          import urllib.robotparser as rp
+          import requests
+
+          BASE = "https://www.yes24.com"
+          UA = {"User-Agent": "book-rank-portfolio/1.0 (personal portfolio project; https://github.com/yjjhlv/book-rank-tracker)"}
+
+          robots = rp.RobotFileParser()
+          robots.parse(requests.get(BASE + "/robots.txt", headers=UA, timeout=30).text.splitlines())
+
+          url = BASE + "/product/category/bestseller?categoryNumber=001&pageNumber=1&pageSize=24"
+          print("allowed by robots.txt:", robots.can_fetch("*", url))
+          time.sleep(3)
+          r = requests.get(url, headers=UA, timeout=30)
+          r.encoding = r.apparent_encoding
+          page = r.text
+          print("status:", r.status_code, "| length:", len(page))
+
+          for marker in ["categoryNumber", "/category/display/", "data-category", "cateNo", "dispNo"]:
+              print(marker, "count:", page.count(marker))
+
+          print("##### links that look like categories")
+          sel = []
+          for href, text in re.findall(r'<a\s[^>]*href="([^"]*)"[^>]*>(.*?)</a>', page, re.S):
+              t = H.unescape(re.sub(r"<[^>]+>", "", text)).strip()
+              low = href.lower()
+              if t and len(t) < 30 and ("categorynumber=" in low or "/category/display/" in low or "/bestseller" in low):
+                  if (href, t) not in sel:
+                      sel.append((href, t))
+          print("found:", len(sel))
+          for href, t in sel[:70]:
+              print(t, "|", href)
+
+          print("##### text around first category word")
+          for word in ["에세이", "소설/시/희곡"]:
+              m = re.search(word, page)
+              if m:
+                  print("---", word, "---")
+                  print(page[max(0, m.start() - 300): m.start() + 300])
+                  break
+          EOF
