@@ -1,8 +1,8 @@
 """Yes24 bestseller rank collector (personal portfolio project).
 
-Reads the public Yes24 bestseller list pages, finds our books, and appends
-the ranks to data/ranks.csv. Respects robots.txt and waits 3 seconds
-between requests.
+Reads the public Yes24 bestseller list pages (overall + categories), finds our
+books, and appends the ranks to data/ranks.csv. Respects robots.txt and waits
+3 seconds between requests.
 """
 import csv
 import datetime as dt
@@ -18,8 +18,17 @@ import requests
 
 BASE = "https://www.yes24.com"
 UA = {"User-Agent": "book-rank-portfolio/1.0 (personal portfolio project; https://github.com/yjjhlv/book-rank-tracker)"}
-CATEGORIES = [("종합", "001")]
-PAGES = 10
+# (name, Yes24 category number, number of pages of 24 books)
+CATEGORIES = [
+    ("종합", "001", 10),
+    ("소설/시/희곡", "001001046", 5),
+    ("에세이", "001001047", 5),
+    ("인문", "001001019", 5),
+    ("자기계발", "001001026", 5),
+    ("어린이", "001001016", 5),
+    ("청소년", "001001005", 5),
+    ("만화", "001001008", 5),
+]
 DELAY = 3
 KST = dt.timezone(dt.timedelta(hours=9))
 
@@ -90,14 +99,6 @@ def confirm(gid, candidates):
     return ""
 
 
-def print_categories(page):
-    found = []
-    for num, name in re.findall(r'categoryNumber=(\d{9,12})[^"]*"[^>]*>\s*([^<]{1,20}?)\s*<', page):
-        if (num, name) not in found:
-            found.append((num, name))
-    print("CATEGORY LINKS (info):", found[:40])
-
-
 def append_csv(path, header, rows):
     new = not os.path.exists(path)
     with open(path, "a", encoding="utf-8", newline="") as f:
@@ -118,15 +119,13 @@ def main():
     found_rows, run_rows = [], []
     total_scanned = 0
 
-    for cname, cnum in CATEGORIES:
+    for cname, cnum, pages in CATEGORIES:
         scanned = 0
-        for p in range(1, PAGES + 1):
+        for p in range(1, pages + 1):
             url = "%s/product/category/bestseller?categoryNumber=%s&pageNumber=%d&pageSize=24" % (BASE, cnum, p)
             page = get(url)
             if page is None:
                 break
-            if p == 1:
-                print_categories(page)
             items = parse(page)
             if not items:
                 break
@@ -146,6 +145,7 @@ def main():
                 if isbn:
                     print("FOUND:", cname, rank, by_isbn[isbn]["title"])
                     found_rows.append([now, cname, rank, isbn, by_isbn[isbn]["title"], gid])
+        print("category", cname, "| scanned", scanned)
         run_rows.append([now, cname, scanned])
         total_scanned += scanned
 
