@@ -1,0 +1,74 @@
+name: test-fetch-6
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install tools
+        run: pip install requests
+
+      - name: Look up books by ISBN
+        run: |
+          python - <<'EOF'
+          import re
+          import time
+          import urllib.robotparser as rp
+          import requests
+
+          BASE = "https://www.yes24.com"
+          UA = {"User-Agent": "book-rank-portfolio/1.0 (personal portfolio project; https://github.com/yjjhlv/book-rank-tracker)"}
+
+          robots = rp.RobotFileParser()
+          robots.parse(requests.get(BASE + "/robots.txt", headers=UA, timeout=30).text.splitlines())
+
+          def get(url):
+              if not robots.can_fetch("*", url):
+                  print("SKIP (robots.txt):", url)
+                  return None
+              time.sleep(3)
+              r = requests.get(url, headers=UA, timeout=30)
+              r.encoding = r.apparent_encoding
+              print("status", r.status_code, "| length", len(r.text), "|", r.url)
+              return r.text
+
+          def to_text(page):
+              t = re.sub(r"<script.*?</script>|<style.*?</style>", " ", page, flags=re.S)
+              t = re.sub(r"<[^>]+>", " ", t)
+              return re.sub(r"\s+", " ", t)
+
+          for isbn in ["9791173325441", "9791173327193", "9791173328183"]:
+              print("=" * 60)
+              print("ISBN", isbn)
+              page = get(BASE + "/Product/Search?domain=ALL&query=" + isbn)
+              if not page:
+                  continue
+              ids = []
+              for x in re.findall(r"/product/goods/(\d+)", page, flags=re.I):
+                  if x not in ids:
+                      ids.append(x)
+              print("goods ids in search page:", ids[:5])
+              if not ids:
+                  continue
+              page = get(BASE + "/product/goods/" + ids[0])
+              if not page:
+                  continue
+              print("ISBN found on product page:", isbn in page)
+              m = re.search(r"<title>(.*?)</title>", page, re.S)
+              print("title:", m.group(1).strip()[:80] if m else "")
+              text = to_text(page)
+              for kw in ["판매지수", "베스트"]:
+                  for mm in list(re.finditer(kw, text))[:4]:
+                      print(kw, "|", text[max(0, mm.start() - 60): mm.start() + 100])
+              cats = []
+              for href, name in re.findall(r'<a[^>]*href="[^"]*/[Cc]ategory/[Dd]isplay/(\d+)[^"]*"[^>]*>([^<]{1,20})<', page):
+                  if (href, name.strip()) not in cats:
+                      cats.append((href, name.strip()))
+              print("category links on product page:", cats[:8])
+          EOF
