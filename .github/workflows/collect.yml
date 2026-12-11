@@ -34,3 +34,4 @@ jobs:
           git add data
           git diff --cached --quiet || git commit -m "update ranks"
           git push
+          git pull --rebase --autostash
