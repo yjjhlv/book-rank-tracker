@@ -25,7 +25,12 @@ jobs:
               b = pw.chromium.launch()
               pg = b.new_page(user_agent=UA)
               pg.on("request", lambda r: reqs.append((r.method, r.resource_type, r.url)))
-              pg.goto(URL, wait_until="networkidle", timeout=60000)
+              try:
+                  pg.goto(URL, wait_until="domcontentloaded", timeout=60000)
+                  pg.wait_for_selector('a[href*="/detail/"]', timeout=45000)
+                  time.sleep(5)
+              except Exception as e:
+                  print("WARN:", type(e).__name__, str(e)[:200])
               n = len(pg.query_selector_all('a[href*="/detail/"]'))
               print("detail links:", n)
               b.close()
