@@ -1,0 +1,43 @@
+name: test-fetch-9
+on: workflow_dispatch
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install playwright
+          playwright install --with-deps chromium
+      - name: Render page and list requests
+        run: |
+          python - <<'EOF'
+          import time
+          from collections import Counter
+          from urllib.parse import urlparse
+          from playwright.sync_api import sync_playwright
+          UA = "book-rank-portfolio/1.0 (personal portfolio project; https://github.com/yjjhlv/book-rank-tracker)"
+          URL = "https://store.kyobobook.co.kr/bestseller/total/weekly"
+          reqs = []
+          with sync_playwright() as pw:
+              b = pw.chromium.launch()
+              pg = b.new_page(user_agent=UA)
+              pg.on("request", lambda r: reqs.append((r.method, r.resource_type, r.url)))
+              pg.goto(URL, wait_until="networkidle", timeout=60000)
+              n = len(pg.query_selector_all('a[href*="/detail/"]'))
+              print("detail links:", n)
+              b.close()
+          print("total requests:", len(reqs))
+          hosts = Counter(urlparse(u).netloc for _, _, u in reqs)
+          print("--- by host ---")
+          for h, c in hosts.most_common(): print(c, h)
+          print("--- kyobo xhr/fetch/document requests ---")
+          for m, t, u in reqs:
+              if "kyobobook" in u and t in ("xhr", "fetch", "document"):
+                  print(m, t, u[:160])
+          bad = [u for _, _, u in reqs if "/api/gw" in u]
+          print("--- /api/gw requests:", len(bad))
+          for u in bad[:10]: print(u[:160])
+          EOF
